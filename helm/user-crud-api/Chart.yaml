@@ -1,0 +1,6 @@
+apiVersion: v2
+name: user-crud-api
+description: A Helm chart for User CRUD API with PostgreSQL
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
