@@ -1,4 +1,5 @@
-# User CRUD API - Инструкция по установке
+# Домашнее задание 4: Helm & User CRUD API
+### Инструкция по установке
 
 RESTful CRUD API для управления пользователями с PostgreSQL, развернутое в Kubernetes с использованием Helm.
 
@@ -35,19 +36,15 @@ user-crud-api/
 └── User_CRUD_API.postman_collection.json
 ```
 
-## Шаг 1: Подготовка окружения
+## Шаг 1: Проверка окружения
 
 ### Установка Nginx Ingress Controller
 
-```bash
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.8.1/deploy/static/provider/cloud/deploy.yaml
-```
+Использован из ДЗ№3
 
 ### Добавление записи в /etc/hosts
 
-```bash
-echo "127.0.0.1 arch.homework" | sudo tee -a /etc/hosts
-```
+из ДЗ№3
 
 Для Minikube также выполните:
 ```bash
@@ -58,40 +55,28 @@ minikube tunnel
 
 ```bash
 cd app/
-docker build -t user-crud-api:1.0.0 .
+docker build --platform linux/amd64  -t user-crud-api:1.0.0 .
 ```
 
-Если используете Minikube:
-```bash
-eval $(minikube docker-env)
-docker build -t user-crud-api:1.0.0 .
-```
 
-Для удаленного registry:
+Для registry:
 ```bash
-docker tag user-crud-api:1.0.0 your-registry/user-crud-api:1.0.0
-docker push your-registry/user-crud-api:1.0.0
+docker tag user-crud-api:1.0.0 shibanovvv1/user-crud-api:1.0.0
+docker push shibanovvv1/user-crud-api:1.0.0
 ```
 
 ## Шаг 3: Установка PostgreSQL
 
-Добавьте Bitnami Helm репозиторий:
-
-```bash
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo update
-```
-
 Установите PostgreSQL с файлом конфигурации:
 
 ```bash
-helm install postgres bitnami/postgresql -f postgres-values.yaml --namespace default
+hhelm install postgres oci://registry-1.docker.io/bitnamicharts/postgresql -f postgres-values.yaml --namespace default
 ```
 
 Проверьте статус установки:
 
 ```bash
-kubectl get pods | grep postgres
+kubectl get pods 
 ```
 
 Дождитесь, пока под PostgreSQL перейдет в статус `Running`.
@@ -135,236 +120,20 @@ kubectl get jobs
 kubectl logs job/user-crud-api-migration
 ```
 
-## Шаг 6: Альтернативная установка через kubectl apply
 
-Если вы хотите использовать прямое применение манифестов вместо Helm:
-
-### 6.1. Создайте ConfigMap
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: user-crud-api-config
-data:
-  DB_HOST: "postgres-postgresql"
-  DB_PORT: "5432"
-  DB_NAME: "userdb"
-EOF
-```
-
-### 6.2. Создайте Secret
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: v1
-kind: Secret
-metadata:
-  name: user-crud-api-secret
-type: Opaque
-stringData:
-  DB_USER: "userapp"
-  DB_PASSWORD: "userpass123"
-EOF
-```
-
-### 6.3. Примените миграции (Job)
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: user-crud-api-migration
-spec:
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-      - name: migration
-        image: postgres:15-alpine
-        env:
-        - name: PGHOST
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_HOST
-        - name: PGPORT
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_PORT
-        - name: PGDATABASE
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_NAME
-        - name: PGUSER
-          valueFrom:
-            secretKeyRef:
-              name: user-crud-api-secret
-              key: DB_USER
-        - name: PGPASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: user-crud-api-secret
-              key: DB_PASSWORD
-        command:
-        - sh
-        - -c
-        - |
-          until pg_isready -h \$PGHOST -p \$PGPORT -U \$PGUSER; do
-            echo "Waiting for database..."
-            sleep 2
-          done
-          
-          psql <<SQL
-          CREATE TABLE IF NOT EXISTS users (
-              id SERIAL PRIMARY KEY,
-              username VARCHAR(100) UNIQUE NOT NULL,
-              email VARCHAR(255) UNIQUE NOT NULL,
-              first_name VARCHAR(100),
-              last_name VARCHAR(100),
-              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-          CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-          CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-          SQL
-  backoffLimit: 3
-EOF
-```
-
-### 6.4. Создайте Deployment
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: user-crud-api
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: user-crud-api
-  template:
-    metadata:
-      labels:
-        app: user-crud-api
-    spec:
-      containers:
-      - name: api
-        image: user-crud-api:1.0.0
-        imagePullPolicy: IfNotPresent
-        ports:
-        - containerPort: 8000
-        env:
-        - name: DB_HOST
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_HOST
-        - name: DB_PORT
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_PORT
-        - name: DB_NAME
-          valueFrom:
-            configMapKeyRef:
-              name: user-crud-api-config
-              key: DB_NAME
-        - name: DB_USER
-          valueFrom:
-            secretKeyRef:
-              name: user-crud-api-secret
-              key: DB_USER
-        - name: DB_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: user-crud-api-secret
-              key: DB_PASSWORD
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 8000
-          initialDelaySeconds: 30
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 8000
-          initialDelaySeconds: 5
-          periodSeconds: 5
-        resources:
-          limits:
-            cpu: 500m
-            memory: 512Mi
-          requests:
-            cpu: 250m
-            memory: 256Mi
-EOF
-```
-
-### 6.5. Создайте Service
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: v1
-kind: Service
-metadata:
-  name: user-crud-api
-spec:
-  type: ClusterIP
-  ports:
-  - port: 80
-    targetPort: 8000
-    protocol: TCP
-  selector:
-    app: user-crud-api
-EOF
-```
-
-### 6.6. Создайте Ingress
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: user-crud-api
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
-spec:
-  ingressClassName: nginx
-  rules:
-  - host: arch.homework
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: user-crud-api
-            port:
-              number: 80
-EOF
-```
-
-## Шаг 7: Проверка работоспособности
+## Проверка работоспособности
 
 ### Проверка через curl
 
 ```bash
 # Health check
-curl http://arch.homework/health
+curl http://arch.homework/users/health
 
 # Получить всех пользователей
-curl http://arch.homework/users
+curl http://arch.homework/users/users
 
 # Создать пользователя
-curl -X POST http://arch.homework/users \
+curl -X POST http://arch.homework/users/users \
   -H "Content-Type: application/json" \
   -d '{
     "username": "testuser",
@@ -374,10 +143,10 @@ curl -X POST http://arch.homework/users \
   }'
 
 # Получить пользователя по ID
-curl http://arch.homework/users/1
+curl http://arch.homework/users/users/1
 
 # Обновить пользователя
-curl -X PUT http://arch.homework/users/1 \
+curl -X PUT http://arch.homework/users/users/1 \
   -H "Content-Type: application/json" \
   -d '{
     "first_name": "Updated",
@@ -385,20 +154,14 @@ curl -X PUT http://arch.homework/users/1 \
   }'
 
 # Удалить пользователя
-curl -X DELETE http://arch.homework/users/1
+curl -X DELETE http://arch.homework/users/users/1
 ```
 
-### Проверка через Postman
+### Проверка через коллекцию Postman
 
-1. Импортируйте файл `User_CRUD_API.postman_collection.json` в Postman
-2. Убедитесь, что переменная `baseUrl` установлена в `http://arch.homework`
-3. Выполните запросы в следующем порядке:
-    - Health Check
-    - Create User
-    - Get All Users
-    - Get User by ID
-    - Update User
-    - Delete User
+```bash
+newman run User_CRUD_API.postman_collection.json
+```
 
 ## Управление приложением
 
@@ -442,15 +205,15 @@ kubectl delete all,configmap,secret,ingress,job -l app.kubernetes.io/name=user-c
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/` | Информация о API |
-| GET | `/health` | Health check |
-| GET | `/users` | Получить всех пользователей |
-| GET | `/users/{id}` | Получить пользователя по ID |
-| POST | `/users` | Создать нового пользователя |
-| PUT | `/users/{id}` | Обновить пользователя |
-| DELETE | `/users/{id}` | Удалить пользователя |
+| Method | Endpoint (начиная с `/users`) | Description |
+|--------|-------------------------------|-------------|
+| GET | `/`                           | Информация о API |
+| GET | `/health`                     | Health check |
+| GET | `/users`                      | Получить всех пользователей |
+| GET | `/users/{id}`                 | Получить пользователя по ID |
+| POST | `/users`                      | Создать нового пользователя |
+| PUT | `/users/{id}`                 | Обновить пользователя |
+| DELETE | `/users/{id}`                 | Удалить пользователя |
 
 ## Структура данных User
 
@@ -482,7 +245,7 @@ kubectl describe ingress user-crud-api
 
 Проверьте, что Nginx Ingress Controller запущен:
 ```bash
-kubectl get pods -n ingress-nginx
+kubectl get svc -n m
 ```
 
 ### Проблема: Не удается подключиться к БД
